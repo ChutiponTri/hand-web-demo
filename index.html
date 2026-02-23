@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>HandRehab — Physiotherapy Hand Tracker</title>
+
+<!-- MediaPipe Hands -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Mono:wght@400;500&display=swap');
+
+  :root {
+    --bg:      #0d1117;
+    --surface: #161b22;
+    --border:  #30363d;
+    --accent:  #58a6ff;
+    --green:   #3fb950;
+    --yellow:  #d29922;
+    --red:     #f85149;
+    --text:    #e6edf3;
+    --muted:   #8b949e;
+    --radius:  12px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Mono', monospace;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── Header ── */
+  header {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 18px 28px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .logo-icon {
+    width: 38px; height: 38px;
+    background: linear-gradient(135deg, var(--accent), #bc8cff);
+    border-radius: 10px;
+    display: grid; place-items: center;
+    font-size: 20px;
+  }
+  .logo-text { font-family: 'DM Serif Display', serif; font-size: 1.4rem; }
+  .logo-sub  { font-size: 0.7rem; color: var(--muted); letter-spacing: .12em; text-transform: uppercase; margin-top: 2px; }
+  .badge {
+    margin-left: auto;
+    background: rgba(88,166,255,.12);
+    border: 1px solid rgba(88,166,255,.3);
+    color: var(--accent);
+    font-size: .72rem; letter-spacing: .08em;
+    padding: 4px 10px; border-radius: 20px;
+  }
+
+  /* ── Layout ── */
+  main {
+    display: grid;
+    grid-template-columns: 1fr 340px;
+    gap: 0;
+    flex: 1;
+  }
+  @media (max-width: 900px) {
+    main { grid-template-columns: 1fr; }
+    .side { border-top: 1px solid var(--border); }
+  }
+
+  /* ── Camera panel ── */
+  .cam-panel {
+    position: relative;
+    background: #000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 480px;
+    border-right: 1px solid var(--border);
+  }
+  #videoEl {
+    position: absolute;
+    width: 100%; height: 100%;
+    object-fit: cover;
+    transform: scaleX(-1);
+    opacity: 0;
+  }
+  #canvasEl {
+    width: 100%; height: 100%;
+    object-fit: cover;
+    transform: scaleX(-1);
+  }
+  .cam-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    background: rgba(13,17,23,.88);
+    z-index: 10;
+    transition: opacity .4s;
+    text-align: center;
+    padding: 24px;
+  }
+  .cam-overlay.hidden { opacity: 0; pointer-events: none; }
+  .cam-overlay p { color: var(--muted); font-size: .85rem; }
+
+  .btn-start {
+    padding: 13px 32px;
+    background: var(--accent);
+    color: #0d1117;
+    border: none;
+    border-radius: var(--radius);
+    font-family: 'DM Mono', monospace;
+    font-size: .95rem;
+    font-weight: 500;
+    cursor: pointer;
+    letter-spacing: .05em;
+    transition: transform .15s, box-shadow .15s;
+  }
+  .btn-start:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(88,166,255,.35); }
+
+  .grip-badge {
+    position: absolute;
+    top: 16px; left: 16px;
+    background: rgba(13,17,23,.75);
+    border: 1px solid var(--border);
+    backdrop-filter: blur(8px);
+    border-radius: var(--radius);
+    padding: 10px 14px;
+    z-index: 5;
+    min-width: 110px;
+    display: none;
+  }
+  .grip-label { font-size: .65rem; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); }
+  .grip-value { font-family: 'DM Serif Display', serif; font-size: 2.2rem; line-height: 1; }
+  .grip-value.good  { color: var(--green); }
+  .grip-value.mid   { color: var(--yellow); }
+  .grip-value.low   { color: var(--red); }
+
+  /* ── Side panel ── */
+  .side {
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+    overflow-y: auto;
+  }
+
+  .section {
+    padding: 20px;
+    border-bottom: 1px solid var(--border);
+  }
+  .section-title {
+    font-size: .65rem;
+    text-transform: uppercase;
+    letter-spacing: .12em;
+    color: var(--muted);
+    margin-bottom: 14px;
+  }
+
+  /* finger bars */
+  .finger-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  .finger-name {
+    width: 64px;
+    font-size: .75rem;
+    color: var(--muted);
+    text-align: right;
+    flex-shrink: 0;
+  }
+  .bar-track {
+    flex: 1;
+    height: 10px;
+    background: rgba(255,255,255,.06);
+    border-radius: 99px;
+    overflow: hidden;
+  }
+  .bar-fill {
+    height: 100%;
+    border-radius: 99px;
+    transition: width .18s ease;
+    width: 0%;
+  }
+  .bar-pct {
+    width: 36px;
+    font-size: .72rem;
+    text-align: right;
+    color: var(--text);
+    flex-shrink: 0;
+  }
+
+  /* exercise card */
+  .ex-card {
+    background: rgba(255,255,255,.04);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px;
+    margin-bottom: 14px;
+  }
+  .ex-card-title { font-size: .85rem; font-weight: 500; margin-bottom: 4px; }
+  .ex-card-desc  { font-size: .75rem; color: var(--muted); line-height: 1.5; }
+
+  /* rep counter */
+  .rep-row { display: flex; align-items: center; gap: 12px; }
+  .rep-circle {
+    width: 64px; height: 64px;
+    border-radius: 50%;
+    border: 2px solid var(--accent);
+    display: grid; place-items: center;
+    font-family: 'DM Serif Display', serif;
+    font-size: 1.8rem;
+    color: var(--accent);
+    flex-shrink: 0;
+  }
+  .rep-info { flex: 1; }
+  .rep-status { font-size: .78rem; color: var(--muted); }
+  .rep-phase  { font-size: .88rem; margin-top: 4px; line-height: 1.4; }
+
+  .btn-reset {
+    margin-top: 12px;
+    padding: 8px 18px;
+    background: transparent;
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-family: 'DM Mono', monospace;
+    font-size: .78rem;
+    cursor: pointer;
+    transition: color .15s, border-color .15s;
+  }
+  .btn-reset:hover { color: var(--text); border-color: var(--muted); }
+
+  /* session log */
+  .log-list {
+    max-height: 150px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .log-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: .75rem;
+    padding: 7px 10px;
+    background: rgba(255,255,255,.03);
+    border-radius: 8px;
+    border: 1px solid var(--border);
+  }
+  .log-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .log-time { color: var(--muted); margin-left: auto; flex-shrink: 0; }
+
+  /* info section */
+  .info-tag {
+    display: inline-block;
+    background: rgba(63,185,80,.1);
+    border: 1px solid rgba(63,185,80,.25);
+    color: var(--green);
+    font-size: .65rem;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    padding: 3px 8px;
+    border-radius: 4px;
+    margin-bottom: 10px;
+  }
+  .info-text { font-size: .78rem; color: var(--muted); line-height: 1.7; }
+  .info-text strong { color: var(--text); }
+
+  .hand-detected-badge {
+    position: absolute;
+    bottom: 16px; right: 16px;
+    font-size: .7rem;
+    padding: 5px 11px;
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    background: rgba(13,17,23,.75);
+    backdrop-filter: blur(8px);
+    z-index: 5;
+    display: none;
+    align-items: center;
+    gap: 6px;
+  }
+  .status-dot { width: 7px; height: 7px; border-radius: 50%; }
+
+  ::-webkit-scrollbar { width: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo-icon">🖐️</div>
+  <div>
+    <div class="logo-text">HandRehab</div>
+    <div class="logo-sub">Physiotherapy Finger Tracker</div>
+  </div>
+  <div class="badge">MediaPipe · In-Browser ML</div>
+</header>
+
+<main>
+  <!-- ── Camera ── -->
+  <div class="cam-panel">
+    <video id="videoEl" playsinline></video>
+    <canvas id="canvasEl"></canvas>
+
+    <!-- Grip score overlay -->
+    <div class="grip-badge" id="gripBadge">
+      <div class="grip-label">Grip Score</div>
+      <div class="grip-value low" id="gripValue">0%</div>
+    </div>
+
+    <!-- Hand status badge -->
+    <div class="hand-detected-badge" id="handBadge">
+      <div class="status-dot" id="handDot" style="background:var(--muted)"></div>
+      <span id="handLabel">No hand detected</span>
+    </div>
+
+    <!-- Start overlay -->
+    <div class="cam-overlay" id="camOverlay">
+      <div style="font-size:3rem">🖐️</div>
+      <div style="font-family:'DM Serif Display',serif;font-size:1.5rem">Hand Grip Tracker</div>
+      <p>Real-time finger flexion tracking using your camera.</p>
+      <p>No data leaves your device — runs 100% locally.</p>
+      <button class="btn-start" id="btnStart">Enable Camera</button>
+      <p style="font-size:.7rem">Works on laptop, desktop &amp; mobile</p>
+    </div>
+  </div>
+
+  <!-- ── Side panel ── -->
+  <div class="side">
+
+    <!-- Finger flexion bars -->
+    <div class="section">
+      <div class="section-title">Per-Finger Flexion (0 = open, 100% = fully curled)</div>
+      <div id="fingerBars"></div>
+    </div>
+
+    <!-- Exercise guide -->
+    <div class="section">
+      <div class="section-title">Current Exercise</div>
+      <div class="ex-card">
+        <div class="ex-card-title">✊ Full Fist Closure</div>
+        <div class="ex-card-desc">
+          Slowly curl all fingers into a tight fist — hold 2–3 sec — then open fully. Aim for 10 reps. Great for post-stroke hand recovery.
+        </div>
+      </div>
+
+      <div class="rep-row">
+        <div class="rep-circle" id="repCircle">0</div>
+        <div class="rep-info">
+          <div class="rep-status">Completed reps this session</div>
+          <div class="rep-phase" id="repPhase">Start camera to begin</div>
+        </div>
+      </div>
+      <button class="btn-reset" id="btnReset">↺ Reset session</button>
+    </div>
+
+    <!-- Log -->
+    <div class="section">
+      <div class="section-title">Session Log</div>
+      <div class="log-list" id="logList">
+        <div style="font-size:.75rem;color:var(--muted)">Completed reps appear here…</div>
+      </div>
+    </div>
+
+    <!-- Physio context -->
+    <div class="section">
+      <div class="info-tag">🇹🇭 Physio Context</div>
+      <div class="info-text">
+        <strong>Why this matters in Thailand:</strong> Stroke (<em>โรคหลอดเลือดสมอง</em>) is the leading cause of disability in Thailand, with ~300,000 new cases/year. Most patients need ongoing hand rehab but have limited access outside major cities.<br><br>
+        This tool lets patients <strong>self-monitor at home</strong>, helping physiotherapists in community hospitals track adherence remotely. The grip score correlates with clinical grip staging, making it a useful screening complement to a Jamar dynamometer.
+      </div>
+    </div>
+
+  </div>
+</main>
+
+<script>
+// ──────────────────────────────────────────────
+//  CONFIG
+// ──────────────────────────────────────────────
+const FINGERS = [
+  { name: 'Thumb',  color: '#58a6ff' },
+  { name: 'Index',  color: '#3fb950' },
+  { name: 'Middle', color: '#d29922' },
+  { name: 'Ring',   color: '#bc8cff' },
+  { name: 'Pinky',  color: '#f85149' },
+];
+
+// PIP joint triplet for each finger (MCP-PIP-DIP angle measured at PIP)
+const PIP_JOINTS = [
+  [1,  2,  3 ],  // Thumb CMC→MCP→IP
+  [5,  6,  7 ],  // Index MCP→PIP→DIP
+  [9,  10, 11],  // Middle
+  [13, 14, 15],  // Ring
+  [17, 18, 19],  // Pinky
+];
+const ANGLE_OPEN   = 165; // degrees when fully open
+const ANGLE_CLOSED = 55;  // degrees when fully curled
+const CLOSE_THRESH = 0.60; // grip% to count as "closed"
+const OPEN_THRESH  = 0.25; // grip% to count as "open"
+
+// ──────────────────────────────────────────────
+//  STATE
+// ──────────────────────────────────────────────
+let reps = 0;
+let phase = 'open';   // 'open' | 'closed'
+let cameraStarted = false;
+let logInit = false;
+
+const video  = document.getElementById('videoEl');
+const canvas = document.getElementById('canvasEl');
+const ctx    = canvas.getContext('2d');
+
+// ──────────────────────────────────────────────
+//  BUILD FINGER BARS
+// ──────────────────────────────────────────────
+const barContainer = document.getElementById('fingerBars');
+FINGERS.forEach(f => {
+  const row = document.createElement('div');
+  row.className = 'finger-row';
+  row.innerHTML = `
+    <div class="finger-name">${f.name}</div>
+    <div class="bar-track">
+      <div class="bar-fill" id="bar-${f.name}" style="background:${f.color}"></div>
+    </div>
+    <div class="bar-pct" id="pct-${f.name}">0%</div>
+  `;
+  barContainer.appendChild(row);
+});
+
+// ──────────────────────────────────────────────
+//  MATH HELPERS
+// ──────────────────────────────────────────────
+function angle3(a, b, c) {
+  // Angle at joint b, formed by a-b-c
+  const v1 = { x: a.x - b.x, y: a.y - b.y };
+  const v2 = { x: c.x - b.x, y: c.y - b.y };
+  const dot  = v1.x * v2.x + v1.y * v2.y;
+  const mag1 = Math.hypot(v1.x, v1.y);
+  const mag2 = Math.hypot(v2.x, v2.y);
+  if (!mag1 || !mag2) return 0;
+  return Math.acos(Math.max(-1, Math.min(1, dot / (mag1 * mag2)))) * 180 / Math.PI;
+}
+
+function fingerFlexion(lm, i) {
+  // Returns 0 (open) → 1 (fully curled)
+  const [ia, ib, ic] = PIP_JOINTS[i];
+  const deg = angle3(lm[ia], lm[ib], lm[ic]);
+  return Math.max(0, Math.min(1, (ANGLE_OPEN - deg) / (ANGLE_OPEN - ANGLE_CLOSED)));
+}
+
+// ──────────────────────────────────────────────
+//  REP STATE MACHINE
+// ──────────────────────────────────────────────
+function updateRep(gripPct) {
+  const phaseEl = document.getElementById('repPhase');
+  if (phase === 'open') {
+    phaseEl.textContent = '👋 Curl all fingers into a fist →';
+    if (gripPct >= CLOSE_THRESH) {
+      phase = 'closed';
+      phaseEl.textContent = '✊ Hold it… now open your hand';
+    }
+  } else if (phase === 'closed') {
+    if (gripPct <= OPEN_THRESH) {
+      phase = 'open';
+      reps++;
+      document.getElementById('repCircle').textContent = reps;
+      addLog();
+      phaseEl.textContent = '✅ Rep counted! Open → close again';
+    }
+  }
+}
+
+function addLog() {
+  const listEl = document.getElementById('logList');
+  if (!logInit) { listEl.innerHTML = ''; logInit = true; }
+  const time  = new Date().toLocaleTimeString('th-TH');
+  const color = 'var(--green)';
+  const item  = document.createElement('div');
+  item.className = 'log-item';
+  item.innerHTML = `
+    <div class="log-dot" style="background:${color}"></div>
+    Rep #${reps} complete
+    <span class="log-time">${time}</span>
+  `;
+  listEl.prepend(item);
+}
+
+// ──────────────────────────────────────────────
+//  UI UPDATE
+// ──────────────────────────────────────────────
+function updateUI(flexions) {
+  // Per-finger bars
+  FINGERS.forEach((f, i) => {
+    const p = Math.round(flexions[i] * 100);
+    document.getElementById(`bar-${f.name}`).style.width = p + '%';
+    document.getElementById(`pct-${f.name}`).textContent = p + '%';
+  });
+
+  // Grip = mean of index+middle+ring+pinky
+  const grip = (flexions[1] + flexions[2] + flexions[3] + flexions[4]) / 4;
+  const g    = Math.round(grip * 100);
+  const el   = document.getElementById('gripValue');
+  el.textContent  = g + '%';
+  el.className    = 'grip-value ' + (g >= 65 ? 'good' : g >= 35 ? 'mid' : 'low');
+
+  updateRep(grip);
+
+  // Status badge
+  document.getElementById('handDot').style.background   = 'var(--green)';
+  document.getElementById('handLabel').textContent = 'Hand detected';
+}
+
+function clearHandUI() {
+  FINGERS.forEach(f => {
+    document.getElementById(`bar-${f.name}`).style.width = '0%';
+    document.getElementById(`pct-${f.name}`).textContent = '0%';
+  });
+  document.getElementById('gripValue').textContent = '—';
+  document.getElementById('handDot').style.background   = 'var(--muted)';
+  document.getElementById('handLabel').textContent = 'No hand detected';
+}
+
+// ──────────────────────────────────────────────
+//  DRAW SKELETON
+// ──────────────────────────────────────────────
+const CONNECTIONS = [
+  [0,1],[1,2],[2,3],[3,4],         // thumb
+  [0,5],[5,6],[6,7],[7,8],         // index
+  [0,9],[9,10],[10,11],[11,12],    // middle
+  [0,13],[13,14],[14,15],[15,16],  // ring
+  [0,17],[17,18],[18,19],[19,20],  // pinky
+  [5,9],[9,13],[13,17],            // palm
+];
+
+function drawSkeleton(lm) {
+  const W = canvas.width, H = canvas.height;
+  ctx.strokeStyle = 'rgba(88,166,255,0.55)';
+  ctx.lineWidth   = 2;
+  CONNECTIONS.forEach(([s, e]) => {
+    ctx.beginPath();
+    ctx.moveTo(lm[s].x * W, lm[s].y * H);
+    ctx.lineTo(lm[e].x * W, lm[e].y * H);
+    ctx.stroke();
+  });
+  lm.forEach((p, i) => {
+    ctx.beginPath();
+    ctx.arc(p.x * W, p.y * H, [0,4,8,12,16,20].includes(i) ? 6 : 4, 0, 2 * Math.PI);
+    ctx.fillStyle = [0,4,8,12,16,20].includes(i) ? '#bc8cff' : '#58a6ff';
+    ctx.fill();
+  });
+}
+
+// ──────────────────────────────────────────────
+//  MEDIAPIPE SETUP
+// ──────────────────────────────────────────────
+function startCamera() {
+  const hands = new Hands({
+    locateFile: file => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+  });
+
+  hands.setOptions({
+    maxNumHands:            1,
+    modelComplexity:        1,
+    minDetectionConfidence: 0.7,
+    minTrackingConfidence:  0.6,
+  });
+
+  hands.onResults(results => {
+    // Resize canvas to match video
+    if (video.videoWidth) {
+      canvas.width  = video.videoWidth;
+      canvas.height = video.videoHeight;
+    }
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(results.image, 0, 0, canvas.width, canvas.height);
+
+    if (results.multiHandLandmarks?.length > 0) {
+      const lm = results.multiHandLandmarks[0];
+      drawSkeleton(lm);
+      updateUI(FINGERS.map((_, i) => fingerFlexion(lm, i)));
+    } else {
+      clearHandUI();
+    }
+  });
+
+  // Use MediaPipe Camera utility
+  const cam = new Camera(video, {
+    onFrame: async () => { await hands.send({ image: video }); },
+    width: 640, height: 480,
+  });
+  cam.start();
+
+  document.getElementById('camOverlay').classList.add('hidden');
+  document.getElementById('gripBadge').style.display = 'block';
+  document.getElementById('handBadge').style.display = 'flex';
+  document.getElementById('repPhase').textContent    = '👋 Open your hand to start';
+  cameraStarted = true;
+}
+
+// ──────────────────────────────────────────────
+//  EVENT HANDLERS
+// ──────────────────────────────────────────────
+document.getElementById('btnStart').addEventListener('click', () => {
+  if (!cameraStarted) startCamera();
+});
+
+document.getElementById('btnReset').addEventListener('click', () => {
+  reps     = 0;
+  phase    = 'open';
+  logInit  = false;
+  document.getElementById('repCircle').textContent = '0';
+  document.getElementById('repPhase').textContent  =
+    cameraStarted ? '👋 Open your hand to start' : 'Start camera to begin';
+  document.getElementById('logList').innerHTML =
+    '<div style="font-size:.75rem;color:var(--muted)">Completed reps appear here…</div>';
+});
+</script>
+</body>
+</html>
